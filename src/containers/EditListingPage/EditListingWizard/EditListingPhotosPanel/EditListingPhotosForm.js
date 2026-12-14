@@ -103,6 +103,7 @@ const ShowListingsError = props => {
 };
 
 // Field component that uses file-input to allow user to select images.
+// Several images can be picked at once: each selected file is passed to onImageUploadHandler.
 export const FieldAddImage = props => {
   const {
     formApi,
@@ -119,12 +120,14 @@ export const FieldAddImage = props => {
         const { accept, input, label, disabled: fieldDisabled } = fieldprops;
         const { name, type } = input;
         const onChange = e => {
-          const file = e.target.files[0];
-          formApi.change(`addImage`, file);
+          const files = Array.from(e.target.files || []);
+          // Clear the input, so that the same file can be picked again (e.g. after removing it)
+          e.target.value = '';
+          formApi.change(`addImage`, files[0]);
           formApi.blur(`addImage`);
-          onImageUploadHandler(file);
+          onImageUploadHandler(files);
         };
-        const inputProps = { accept, id: name, name, onChange, type };
+        const inputProps = { accept, id: name, name, onChange, type, multiple: true };
         return (
           <div className={classNames(css.addImageWrapper, className)}>
             <AspectRatioWrapper width={aspectWidth} height={aspectHeight}>
@@ -230,7 +233,8 @@ const FieldListingImage = props => {
  * @returns {JSX.Element}
  */
 export const EditListingPhotosForm = props => {
-  const [state, setState] = useState({ imageUploadRequested: false });
+  // Number of image uploads in progress
+  const [uploadsInProgress, setUploadsInProgress] = useState(0);
   const [submittedImages, setSubmittedImages] = useState([]);
 
   // Determins which image (by new index) and direction should get focus after an arrow move.
@@ -278,27 +282,30 @@ export const EditListingPhotosForm = props => {
     syncImagesFromProps();
   }, [syncImagesFromProps]);
 
-  const onImageUploadHandler = file => {
+  const onImageUploadHandler = files => {
     const { listingImageConfig, onImageUpload, maxImages } = props;
+    const selectedFiles = (Array.isArray(files) ? files : [files]).filter(Boolean);
 
-    // Guard: if there are more images than the limit, don't allow uploading new images.
+    // Guard: never upload more images than the limit allows. If more files are picked than there
+    // is room for, the first ones (in the order they were picked) are uploaded.
     const currentImages = formApiRef.current?.getState()?.values?.images || [];
     const hasImageLimit = typeof maxImages === 'number';
-    if (hasImageLimit && currentImages.length >= maxImages) {
+    const room = hasImageLimit
+      ? Math.max(maxImages - currentImages.length, 0)
+      : selectedFiles.length;
+    const filesToUpload = selectedFiles.slice(0, room);
+    if (filesToUpload.length === 0) {
       return;
     }
 
-    if (file) {
-      setState({ imageUploadRequested: true });
-
-      onImageUpload({ id: `${file.name}_${Date.now()}`, file }, listingImageConfig)
-        .then(() => {
-          setState({ imageUploadRequested: false });
-        })
-        .catch(() => {
-          setState({ imageUploadRequested: false });
-        });
-    }
+    const batchId = Date.now();
+    setUploadsInProgress(count => count + filesToUpload.length);
+    filesToUpload.forEach((file, i) => {
+      const done = () => setUploadsInProgress(count => Math.max(count - 1, 0));
+      onImageUpload({ id: `${file.name}_${batchId}_${i}`, file }, listingImageConfig)
+        .then(done)
+        .catch(done);
+    });
   };
   const intl = useIntl();
 
@@ -359,7 +366,7 @@ export const EditListingPhotosForm = props => {
           invalid ||
           disabled ||
           submitInProgress ||
-          state.imageUploadRequested ||
+          uploadsInProgress > 0 ||
           ready ||
           isOverImageLimit;
         const imagesError = touched.images && errors?.images && errors.images[ARRAY_ERROR];
@@ -475,7 +482,7 @@ export const EditListingPhotosForm = props => {
                     </span>
                   }
                   type="file"
-                  disabled={state.imageUploadRequested}
+                  disabled={uploadsInProgress > 0}
                   formApi={form}
                   onImageUploadHandler={onImageUploadHandler}
                   aspectWidth={aspectWidth}

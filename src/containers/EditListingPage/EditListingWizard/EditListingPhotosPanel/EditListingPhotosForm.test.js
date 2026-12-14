@@ -68,6 +68,7 @@ describe('EditListingPhotosForm', () => {
   it('Check that FieldAddImage works', async () => {
     const user = userEvent.setup();
     const ACCEPT_IMAGES = 'image/*';
+    const onImageUploadHandler = jest.fn();
     render(
       <FinalForm
         onSubmit={noop}
@@ -86,7 +87,7 @@ describe('EditListingPhotosForm', () => {
                   change: noop,
                   blur: noop,
                 }}
-                onImageUploadHandler={noop}
+                onImageUploadHandler={onImageUploadHandler}
                 aspectWidth={1}
                 aspectHeight={1}
               />
@@ -103,9 +104,9 @@ describe('EditListingPhotosForm', () => {
     const input = screen.getByLabelText(/label/i);
 
     await user.upload(input, file);
-    expect(input.files[0]).toBe(file);
-    expect(input.files.item(0)).toBe(file);
-    expect(input.files).toHaveLength(1);
+    expect(onImageUploadHandler).toHaveBeenCalledWith([file]);
+    // The input is cleared, so that the same file can be picked again
+    expect(input.value).toBe('');
   });
 
   it('hides add image control when at maxImages limit', async () => {
@@ -139,5 +140,50 @@ describe('EditListingPhotosForm', () => {
     expect(screen.queryByText('EditListingPhotosForm.chooseImage')).not.toBeInTheDocument();
     expect(screen.getByText('EditListingPhotosForm.maxImagesExceeded')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save photos' })).toBeDisabled();
+  });
+
+  const pngFile = name => new File(['img'], name, { type: 'image/png' });
+
+  it('uploads every image picked at once', async () => {
+    const user = userEvent.setup();
+    const onImageUpload = jest.fn(() => Promise.resolve());
+    render(
+      <EditListingPhotosForm
+        {...defaultFormProps}
+        onImageUpload={onImageUpload}
+        initialValues={{ images: [] }}
+      />
+    );
+
+    const input = screen.getByLabelText(/EditListingPhotosForm.chooseImage/);
+    expect(input).toHaveAttribute('multiple');
+    await user.upload(input, [pngFile('a.png'), pngFile('b.png'), pngFile('c.png')]);
+
+    expect(onImageUpload).toHaveBeenCalledTimes(3);
+    const uploadedNames = onImageUpload.mock.calls.map(([params]) => params.file.name);
+    expect(uploadedNames).toEqual(['a.png', 'b.png', 'c.png']);
+    const ids = onImageUpload.mock.calls.map(([params]) => params.id);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it('uploads only as many picked images as the limit allows', async () => {
+    const user = userEvent.setup();
+    const onImageUpload = jest.fn(() => Promise.resolve());
+    await act(async () => {
+      render(
+        <EditListingPhotosForm
+          {...defaultFormProps}
+          onImageUpload={onImageUpload}
+          initialValues={{ images: [createListingCardImage('img1')] }}
+          maxImages={3}
+        />
+      );
+    });
+
+    const input = screen.getByLabelText(/EditListingPhotosForm.chooseImage/);
+    await user.upload(input, [pngFile('a.png'), pngFile('b.png'), pngFile('c.png')]);
+
+    const uploadedNames = onImageUpload.mock.calls.map(([params]) => params.file.name);
+    expect(uploadedNames).toEqual(['a.png', 'b.png']);
   });
 });
