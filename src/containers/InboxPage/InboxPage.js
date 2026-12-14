@@ -166,6 +166,7 @@ export const InboxItem = props => {
   const {
     processName,
     processState,
+    statusMessageId,
     actionNeeded,
     isSaleNotification,
     isOrderNotification,
@@ -222,7 +223,7 @@ export const InboxItem = props => {
         <div className={css.itemState}>
           <div className={stateClasses}>
             <FormattedMessage
-              id={`InboxPage.${processName}.${processState}.status`}
+              id={statusMessageId || `InboxPage.${processName}.${processState}.status`}
               values={{ transactionRole }}
             />
           </div>

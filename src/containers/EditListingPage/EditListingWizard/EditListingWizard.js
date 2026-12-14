@@ -7,8 +7,6 @@ import { useRouteConfiguration } from '../../../context/routeConfigurationContex
 import { FormattedMessage, intlShape, useIntl } from '../../../util/reactIntl';
 import { displayDescription } from '../../../util/configHelpers.js';
 import {
-  displayDeliveryPickup,
-  displayDeliveryShipping,
   displayLocation,
   displayPrice,
   requirePayoutDetails,
@@ -36,6 +34,11 @@ import {
   pickCategoryFields,
 } from '../../../util/fieldHelpers';
 import { ensureCurrentUser, ensureListing } from '../../../util/data';
+import {
+  getProfileShippingAddress,
+  hasPackageSize,
+  isCompleteShippingAddress,
+} from '../../../util/shipping';
 import { getDisplayAccountType } from '../../../util/stripeConnect';
 import { INQUIRY_PROCESS_NAME, resolveLatestProcessName } from '../../../transactions/transaction';
 
@@ -76,7 +79,8 @@ const STRIPE_ONBOARDING_RETURN_URL_FAILURE = 'failure';
 /**
  * Pick only allowed tabs for the given process and listing type configuration.
  * - The location tab could be omitted for booking process
- * - The delivery tab could be omitted for purchase process
+ * - The purchase process has no delivery tab: listings are shipped with Shippo. Shipping is
+ *   enabled on the details tab, which also asks the package size and the seller's address.
  * - The location and pricing tabs could be omitted for negotiation process
  * - The location and pricing tabs could be omitted for inquiry process
  *
@@ -87,10 +91,6 @@ const STRIPE_ONBOARDING_RETURN_URL_FAILURE = 'failure';
 const tabsForListingType = (processName, listingTypeConfig) => {
   const locationMaybe = displayLocation(listingTypeConfig) ? [LOCATION] : [];
   const pricingMaybe = displayPrice(listingTypeConfig) ? [PRICING] : [];
-  const deliveryMaybe =
-    displayDeliveryPickup(listingTypeConfig) || displayDeliveryShipping(listingTypeConfig)
-      ? [DELIVERY]
-      : [];
   const styleOrPhotosTab = requireListingImage(listingTypeConfig) ? [PHOTOS] : [STYLE];
 
   // You can reorder these panels.
@@ -103,7 +103,7 @@ const tabsForListingType = (processName, listingTypeConfig) => {
   //         that it is clear to the user why the 'publish' button is disabled during verification
   const tabs = {
     ['default-booking']: [DETAILS, ...locationMaybe, PRICING, AVAILABILITY, ...styleOrPhotosTab],
-    ['default-purchase']: [DETAILS, PRICING_AND_STOCK, ...deliveryMaybe, ...styleOrPhotosTab],
+    ['default-purchase']: [DETAILS, PRICING_AND_STOCK, ...styleOrPhotosTab],
     ['default-negotiation']: [DETAILS, ...locationMaybe, ...pricingMaybe, ...styleOrPhotosTab],
     ['default-inquiry']: [DETAILS, ...locationMaybe, ...pricingMaybe, ...styleOrPhotosTab],
     ['default-download']: [DETAILS, ...locationMaybe, FILES, ...pricingMaybe, ...styleOrPhotosTab],
@@ -267,7 +267,8 @@ const tabCompleted = (tab, listing, config, options = {}) => {
         listingType &&
         transactionProcessAlias &&
         unitType &&
-        hasValidListingFieldsInExtendedData(publicData, privateData, config)
+        hasValidListingFieldsInExtendedData(publicData, privateData, config) &&
+        hasCompleteShippingDetails(listing, options.currentUser)
       );
     case PRICING:
       return !!price;
@@ -288,6 +289,25 @@ const tabCompleted = (tab, listing, config, options = {}) => {
     default:
       return false;
   }
+};
+
+/**
+ * Check if shipping details are complete. If shipping is not enabled, nothing is required.
+ * Otherwise listing needs a package size in publicData and the provider needs a ship-from
+ * address in profile's privateData (managed on the Shipping addresses page).
+ *
+ * @param {Object} listing own listing entity
+ * @param {Object} [currentUser] current user entity
+ * @returns {boolean} true if shipping details are complete
+ */
+const hasCompleteShippingDetails = (listing, currentUser) => {
+  const publicData = listing?.attributes?.publicData;
+  if (!publicData?.shippingEnabled) {
+    return true;
+  }
+  return (
+    hasPackageSize(publicData) && isCompleteShippingAddress(getProfileShippingAddress(currentUser))
+  );
 };
 
 /**
@@ -441,6 +461,7 @@ class EditListingWizard extends Component {
       showPayoutDetails: false,
       selectedListingType: null,
       mounted: false,
+      missingShippingDetails: false,
     };
     this.handleCreateFlowTabScrolling = this.handleCreateFlowTabScrolling.bind(this);
     this.handlePublishListing = this.handlePublishListing.bind(this);
@@ -488,6 +509,13 @@ class EditListingWizard extends Component {
     if (filesRequired && (fileUploadsDisabled || !allFilesUploadedAndVerified)) {
       return;
     }
+
+    // Shippo needs the ship-from address and package details to create shipping labels.
+    if (!hasCompleteShippingDetails(listing, currentUser)) {
+      this.setState({ missingShippingDetails: true });
+      return;
+    }
+    this.setState({ missingShippingDetails: false });
 
     const stripeConnected = !!currentUser?.stripeAccount?.id;
     const stripeAccountData = stripeConnected ? getStripeAccountData(stripeAccount) : null;
@@ -597,7 +625,7 @@ class EditListingWizard extends Component {
 
     // Check if wizard tab is active / linkable.
     // When creating a new listing, we don't allow users to access next tab until the current one is completed.
-    const tabsStatus = tabsActive(isNewListingFlow, currentListing, tabs, config);
+    const tabsStatus = tabsActive(isNewListingFlow, currentListing, tabs, config, { currentUser });
 
     // Redirect user to first tab when encoutering outdated draft listings.
     if (invalidExistingListingType && isNewListingFlow && selectedTab !== tabs[0]) {
@@ -705,6 +733,11 @@ class EditListingWizard extends Component {
 
     return (
       <div className={classes}>
+        {this.state.missingShippingDetails ? (
+          <p className={css.missingShippingDetails}>
+            <FormattedMessage id="EditListingWizard.missingShippingDetails" />
+          </p>
+        ) : null}
         <Tabs
           rootClassName={css.tabsContainer}
           navRootClassName={css.nav}
@@ -732,6 +765,7 @@ class EditListingWizard extends Component {
                 tab={tab}
                 params={params}
                 listing={listing}
+                currentUser={currentUser}
                 marketplaceTabs={tabs}
                 errors={errors}
                 handleCreateFlowTabScrolling={this.handleCreateFlowTabScrolling}

@@ -18,6 +18,8 @@ import { getStateDataForDownloadProcess } from './InboxPage.stateDataDownload.js
 export const stateDataShape = shape({
   processName: string.isRequired,
   processState: string.isRequired,
+  // Translation key for the status label, when it isn't InboxPage.<process>.<state>.status
+  statusMessageId: string,
   actionNeeded: bool,
   isFinal: bool,
   isSaleNotification: bool,

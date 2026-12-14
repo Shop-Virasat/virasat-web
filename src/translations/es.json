@@ -1478,7 +1478,7 @@
   "TransactionPage.default-purchase.customer.transition-mark-received.actionError": "No se pudo marcar el pedido como recibido. Actualiza la página e inténtalo de nuevo.",
   "TransactionPage.default-purchase.provider.canceled.title": "El pedido de {customerName} fue cancelado.",
   "TransactionPage.default-purchase.provider.completed.title": "¡{customerName} recibió el pedido!",
-  "TransactionPage.default-purchase.provider.delivered.title": "Entregaste este pedido a {customerName}.",
+  "TransactionPage.default-purchase.provider.delivered.title": "{deliveryMethod, select, shipping {Enviaste este pedido a {customerName}.} other {Entregaste este pedido a {customerName}.}}",
   "TransactionPage.default-purchase.provider.disputed.title": "{customerName} disputó el pedido.",
   "TransactionPage.default-purchase.provider.initial.title": "Venta iniciada.",
   "TransactionPage.default-purchase.provider.inquiry.title": "{customerName} hizo una consulta sobre tu anuncio.",

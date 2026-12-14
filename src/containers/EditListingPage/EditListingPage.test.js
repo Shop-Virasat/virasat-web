@@ -792,27 +792,24 @@ describe('EditListingPage', () => {
     expect(screen.getByRole('spinbutton')).toHaveValue(10);
   });
 
-  it('Purchase: edit flow on delivery tab', async () => {
+  it('Purchase: asks the seller address before saving the details tab', async () => {
     const user = userEvent.setup();
     const config = getConfig(listingTypesPurchase, listingFieldsPurchase);
     const routeConfiguration = getRouteConfiguration(config.layout);
-    const listing = createOwnListing(
-      'listing-item',
-      {
-        title: 'the listing',
-        description: 'Lorem ipsum',
-        price: new Money(5500, 'USD'),
-        publicData: {
-          listingType: 'sell-bicycles',
-          transactionProcessAlias: 'default-purchase/release-1',
-          unitType: 'item',
-          category: 'cat_1',
-        },
+    const listing = createOwnListing('listing-item', {
+      title: 'the listing',
+      description: 'Lorem ipsum',
+      publicData: {
+        listingType: 'sell-bicycles',
+        transactionProcessAlias: 'default-purchase/release-1',
+        unitType: 'item',
+        category: 'cat_1',
       },
-      {
-        currentStock: createStock('stock-id', { quantity: 5 }),
-      }
-    );
+    });
+    // The seller address modal is rendered to the portal root
+    const portalRoot = document.createElement('div');
+    portalRoot.id = 'portal-root';
+    document.body.appendChild(portalRoot);
 
     const props = {
       ...commonProps,
@@ -820,62 +817,33 @@ describe('EditListingPage', () => {
         id: listing.id.uuid,
         slug: 'slug',
         type: LISTING_PAGE_PARAM_TYPE_EDIT,
-        tab: DELIVERY,
+        tab: DETAILS,
       },
     };
 
-    const { getByText, getByRole, queryByPlaceholderText } = render(
-      <EditListingPage {...props} />,
-      {
-        initialState: initialState(listing),
-        config,
-        routeConfiguration,
-      }
-    );
-
-    await waitFor(() => {
-      // Navigation to tab
-      const tabLabel = 'EditListingWizard.tabLabelDelivery';
-      expect(getByText(tabLabel)).toBeInTheDocument();
-
-      // Tab: panel title
-      expect(getByText('EditListingDeliveryPanel.title')).toBeInTheDocument();
-
-      expect(getByText('EditListingDeliveryForm.shippingLabel')).toBeInTheDocument();
-
-      // Tab/form: pickup
-      expect(
-        getByRole('checkbox', { name: /EditListingDeliveryForm.pickupLabel/i })
-      ).not.toBeChecked();
-      expect(queryByPlaceholderText('EditListingDeliveryForm.addressPlaceholder')).toBeDisabled();
-      expect(getByRole('textbox', { name: 'EditListingDeliveryForm.building' })).toBeDisabled();
-
-      // Tab/form: shipping
-      expect(
-        getByRole('checkbox', { name: /EditListingDeliveryForm.shippingLabel/i })
-      ).not.toBeChecked();
-      expect(
-        getByRole('textbox', { name: 'EditListingDeliveryForm.shippingOneItemLabel' })
-      ).toBeDisabled();
-      expect(
-        getByRole('textbox', { name: 'EditListingDeliveryForm.shippingAdditionalItemsLabel' })
-      ).toBeDisabled();
-
-      expect(
-        getByRole('button', { name: 'EditListingWizard.edit.saveDelivery' })
-      ).toBeInTheDocument();
+    render(<EditListingPage {...props} />, {
+      initialState: initialState(listing),
+      config,
+      routeConfiguration,
     });
 
-    // Test intercation
-    await user.click(getByRole('checkbox', { name: /EditListingDeliveryForm.shippingLabel/i }));
+    // No delivery tab: shipping is set up on the details tab
+    await waitFor(() => {
+      expect(screen.getByText('EditListingDetailsPanel.title')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('EditListingWizard.tabLabelDelivery')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('ShippingAddressForm.nameLabel')).not.toBeInTheDocument();
 
-    expect(getByRole('checkbox', { name: /EditListingDeliveryForm.shippingLabel/i })).toBeChecked();
+    // The current user has no ship-from address: the modal asks it before the listing is saved
+    await user.click(screen.getByRole('button', { name: 'EditListingWizard.edit.saveDetails' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('ShippingAddressForm.nameLabel')).toBeInTheDocument();
+    });
+    // The listing is saved only after the address (nothing is saving yet)
     expect(
-      getByRole('textbox', { name: 'EditListingDeliveryForm.shippingOneItemLabel' })
-    ).toBeEnabled();
-    expect(
-      getByRole('textbox', { name: 'EditListingDeliveryForm.shippingAdditionalItemsLabel' })
-    ).toBeEnabled();
+      screen.getByRole('button', { name: 'EditListingWizard.edit.saveDetails' })
+    ).not.toBeDisabled();
+    document.body.removeChild(portalRoot);
   });
 
   it('Purchase: edit flow on photos tab', async () => {
@@ -1006,146 +974,6 @@ describe('EditListingPage', () => {
 
     const saveButton = getByRole('button', { name: 'EditListingWizard.edit.savePricingAndStock' });
     expect(saveButton).not.toBeDisabled();
-  });
-
-  it('Purchase: edit flow no shipping on delivery tab', async () => {
-    const listingTypePurchase = listingTypesPurchase[0];
-    const purchaseNoShipping = {
-      ...listingTypePurchase,
-      defaultListingFields: { shipping: false },
-    };
-    const config = getConfig([purchaseNoShipping], listingFieldsPurchase);
-    const routeConfiguration = getRouteConfiguration(config.layout);
-    const listing = createOwnListing(
-      'listing-item',
-      {
-        title: 'the listing',
-        description: 'Lorem ipsum',
-        price: new Money(5500, 'USD'),
-        publicData: {
-          listingType: 'sell-bicycles',
-          transactionProcessAlias: 'default-purchase/release-1',
-          unitType: 'item',
-          category: 'cat_1',
-        },
-      },
-      {
-        currentStock: createStock('stock-id', { quantity: 5 }),
-      }
-    );
-
-    const props = {
-      ...commonProps,
-      params: {
-        id: listing.id.uuid,
-        slug: 'slug',
-        type: LISTING_PAGE_PARAM_TYPE_EDIT,
-        tab: DELIVERY,
-      },
-    };
-
-    const { getByText, getByRole, queryByRole, queryByPlaceholderText } = render(
-      <EditListingPage {...props} />,
-      {
-        initialState: initialState(listing),
-        config,
-        routeConfiguration,
-      }
-    );
-
-    await waitFor(() => {
-      // Navigation to tab
-      const tabLabel = 'EditListingWizard.tabLabelDelivery';
-      expect(getByText(tabLabel)).toBeInTheDocument();
-
-      // Tab: panel title
-      expect(getByText('EditListingDeliveryPanel.title')).toBeInTheDocument();
-
-      expect(getByText('EditListingDeliveryForm.shippingLabel')).toBeInTheDocument();
-
-      // Tab/form: pickup
-      expect(getByRole('checkbox', { name: /EditListingDeliveryForm.pickupLabel/i })).toBeChecked();
-      expect(
-        queryByPlaceholderText('EditListingDeliveryForm.addressPlaceholder')
-      ).not.toBeDisabled();
-      expect(getByRole('textbox', { name: 'EditListingDeliveryForm.building' })).not.toBeDisabled();
-
-      // Tab/form: no shipping
-      expect(
-        queryByRole('checkbox', { name: /EditListingDeliveryForm.shippingLabel/i }).parentNode
-      ).toHaveClass('hidden');
-    });
-  });
-
-  it('Purchase: edit flow no pickup on delivery tab', async () => {
-    const listingTypePurchase = listingTypesPurchase[0];
-    const purchaseNoPickup = { ...listingTypePurchase, defaultListingFields: { pickup: false } };
-    const config = getConfig([purchaseNoPickup], listingFieldsPurchase);
-    const routeConfiguration = getRouteConfiguration(config.layout);
-    const listing = createOwnListing(
-      'listing-item',
-      {
-        title: 'the listing',
-        description: 'Lorem ipsum',
-        price: new Money(5500, 'USD'),
-        publicData: {
-          listingType: 'sell-bicycles',
-          transactionProcessAlias: 'default-purchase/release-1',
-          unitType: 'item',
-          category: 'cat_1',
-        },
-      },
-      {
-        currentStock: createStock('stock-id', { quantity: 5 }),
-      }
-    );
-
-    const props = {
-      ...commonProps,
-      params: {
-        id: listing.id.uuid,
-        slug: 'slug',
-        type: LISTING_PAGE_PARAM_TYPE_EDIT,
-        tab: DELIVERY,
-      },
-    };
-
-    const { getByText, getByRole } = render(<EditListingPage {...props} />, {
-      initialState: initialState(listing),
-      config,
-      routeConfiguration,
-    });
-
-    await waitFor(() => {
-      // Navigation to tab
-      const tabLabel = 'EditListingWizard.tabLabelDelivery';
-      expect(getByText(tabLabel)).toBeInTheDocument();
-
-      // Tab: panel title
-      expect(getByText('EditListingDeliveryPanel.title')).toBeInTheDocument();
-
-      expect(getByText('EditListingDeliveryForm.shippingLabel')).toBeInTheDocument();
-
-      // Tab/form: pickup
-      expect(
-        getByRole('checkbox', { name: /EditListingDeliveryForm.pickupLabel/i }).parentNode
-      ).toHaveClass('hidden');
-
-      // Tab/form: no shipping
-      expect(
-        getByRole('checkbox', { name: /EditListingDeliveryForm.shippingLabel/i })
-      ).toBeChecked();
-      expect(
-        getByRole('textbox', { name: 'EditListingDeliveryForm.shippingOneItemLabel' })
-      ).toBeInTheDocument();
-      expect(
-        getByRole('textbox', { name: 'EditListingDeliveryForm.shippingAdditionalItemsLabel' })
-      ).toBeInTheDocument();
-
-      expect(
-        getByRole('button', { name: 'EditListingWizard.edit.saveDelivery' })
-      ).toBeInTheDocument();
-    });
   });
 
   it('Purchase: edit flow no delivery tab', async () => {
@@ -3356,8 +3184,9 @@ describe('EditListingPageComponent', () => {
     // Tabs added
     const tabLabelPricingAndStock = 'EditListingWizard.tabLabelPricingAndStock';
     expect(screen.getByText(tabLabelPricingAndStock)).toBeInTheDocument();
-    const tabLabelDelivery = 'EditListingWizard.tabLabelDelivery';
-    expect(screen.getByText(tabLabelDelivery)).toBeInTheDocument();
     expect(screen.getByText(tabLabelPhotos)).toBeInTheDocument();
+    // Purchase listings are shipped with Shippo: no delivery tab
+    const tabLabelDelivery = 'EditListingWizard.tabLabelDelivery';
+    expect(screen.queryByText(tabLabelDelivery)).not.toBeInTheDocument();
   });
 });

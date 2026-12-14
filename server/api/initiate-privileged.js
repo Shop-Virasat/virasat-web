@@ -2,6 +2,7 @@ const sharetribeSdk = require('sharetribe-flex-sdk');
 const { assertExpectedPayinTotal } = require('../api-util/assertExpectedPayinTotal');
 const { transactionLineItems } = require('../api-util/lineItems');
 const { isIntentionToMakeOffer } = require('../api-util/negotiation');
+const { resolveShippingFeeMaybe } = require('../services/shipping/fee');
 const {
   createCookieTokenStore,
   getSdk,
@@ -76,19 +77,24 @@ module.exports = (req, res) => {
       const { providerCommission, customerCommission } =
         commissionAsset?.type === 'jsonAsset' ? commissionAsset.attributes.data : {};
 
-      lineItems = transactionLineItems(
-        listing,
-        getFullOrderData(orderData, bodyParams, currency),
-        providerCommission,
-        customerCommission
+      // Shipping fee is fetched from Shippo (the rate selected by customer)
+      return resolveShippingFeeMaybe({ orderData, listing, currency, isSpeculative }).then(
+        shippingFee => {
+          lineItems = transactionLineItems(
+            listing,
+            { ...getFullOrderData(orderData, bodyParams, currency), shippingFee },
+            providerCommission,
+            customerCommission
+          );
+
+          // If the client sends expectedPayinTotal (checkout payment flows), ensure it
+          assertExpectedPayinTotal(lineItems, orderData?.expectedPayinTotal);
+
+          metadataMaybe = getMetadata(orderData, transitionName);
+
+          return getTrustedSdk(req, res, tokenStore);
+        }
       );
-
-      // If the client sends expectedPayinTotal (checkout payment flows), ensure it
-      assertExpectedPayinTotal(lineItems, orderData?.expectedPayinTotal);
-
-      metadataMaybe = getMetadata(orderData, transitionName);
-
-      return getTrustedSdk(req, res, tokenStore);
     })
     .then(trustedSdk => {
       const { params } = bodyParams;

@@ -388,6 +388,103 @@
 }
 
 .bookingLocationContent,
+.shippingLabelContainer {
+  margin-top: 24px;
+
+  @media (--viewportMedium) {
+    margin-top: 32px;
+  }
+}
+
+.shippingLabelContent {
+  composes: marketplaceSmallFontStyles from global;
+  margin-top: 6px;
+
+  @media (--viewportMedium) {
+    margin-top: 8px;
+  }
+}
+
+.shippingLabelRow {
+  margin: 0 0 6px 0;
+
+  @media (--viewportMedium) {
+    margin-bottom: 8px;
+  }
+}
+
+.getLabelButton {
+  margin-top: 6px;
+
+  @media (--viewportMedium) {
+    width: 240px;
+    margin-top: 8px;
+  }
+}
+
+.getLabelError {
+  color: var(--colorFail);
+  margin: 6px 0 0 0;
+}
+
+.getLabelErrorTitle,
+.getLabelErrorMessage {
+  margin: 0;
+}
+
+.getLabelErrorMessage {
+  composes: marketplaceTinyFontStyles from global;
+  margin-top: 6px;
+}
+
+/* Looks like the tracking and label links next to it */
+.qrCodeButton {
+  composes: a from global;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+
+.qrCodeModalContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.qrCodeModalTitle {
+  margin: 0;
+}
+
+.qrCodeModalHelper {
+  composes: marketplaceSmallFontStyles from global;
+  color: var(--colorGrey700);
+  margin: 12px 0 18px 0;
+
+  @media (--viewportMedium) {
+    margin: 16px 0 24px 0;
+  }
+}
+
+.qrCodeImage {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+}
+
+.qrCodeLink {
+  composes: marketplaceSmallFontStyles from global;
+  margin-top: 18px;
+
+  @media (--viewportMedium) {
+    margin-top: 24px;
+  }
+}
+
 .pickupInfoContent {
   composes: marketplaceSmallFontStyles from global;
   padding: 5px 0 1px 0;

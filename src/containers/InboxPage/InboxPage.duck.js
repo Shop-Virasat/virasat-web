@@ -84,6 +84,7 @@ const loadDataPayloadCreator = ({ params, search }, { dispatch, rejectWithValue,
       'payinTotal',
       'payoutTotal',
       'lineItems',
+      'protectedData.deliveryMethod',
     ],
     'fields.listing': [
       'title',

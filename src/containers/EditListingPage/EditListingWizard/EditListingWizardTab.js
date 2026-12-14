@@ -97,6 +97,7 @@ const EditListingWizardTab = props => {
     history,
     images,
     listing,
+    currentUser,
     weeklyExceptionQueries,
     monthlyExceptionQueries,
     allExceptions,
@@ -104,6 +105,7 @@ const EditListingWizardTab = props => {
     onAddAvailabilityException,
     onDeleteAvailabilityException,
     onUpdateListing,
+    onSaveShippingAddress,
     onCreateListingDraft,
     onImageUpload,
     onManageDisableScrolling,
@@ -219,6 +221,8 @@ const EditListingWizardTab = props => {
           {...panelProps(DETAILS)}
           onListingTypeChange={onListingTypeChange}
           config={config}
+          currentUser={currentUser}
+          onSaveShippingAddress={onSaveShippingAddress}
         />
       );
     }

@@ -40,7 +40,22 @@ export const transitions = {
   OPERATOR_MARK_DELIVERED: 'transition/operator-mark-delivered',
 
   // Customer can mark the product received (e.g. picked up from provider)
+  // Note: only in process version 1. Later versions start the inspection period instead
+  // (CONFIRM_RECEIVED_FROM_PURCHASED).
   MARK_RECEIVED_FROM_PURCHASED: 'transition/mark-received-from-purchased',
+
+  // Receiving the order starts a 3-day inspection period. The customer marks it received,
+  // or the operator does it when carrier tracking (Shippo) shows the parcel delivered.
+  CONFIRM_RECEIVED_FROM_PURCHASED: 'transition/confirm-received-from-purchased',
+  OPERATOR_CONFIRM_RECEIVED_FROM_PURCHASED: 'transition/operator-confirm-received-from-purchased',
+  CONFIRM_RECEIVED: 'transition/confirm-received',
+  OPERATOR_CONFIRM_RECEIVED: 'transition/operator-confirm-received',
+
+  // During the inspection period, customer can complete the order (MARK_RECEIVED) or dispute it.
+  // If neither happens, the order is completed automatically after 3 days.
+  AUTO_MARK_RECEIVED_FROM_INSPECTION: 'transition/auto-mark-received-from-inspection',
+  DISPUTE_IN_INSPECTION: 'transition/dispute-in-inspection',
+  OPERATOR_DISPUTE_IN_INSPECTION: 'transition/operator-dispute-in-inspection',
 
   // Automatic cancellation happens if none marks the delivery happened
   AUTO_CANCEL: 'transition/auto-cancel',
@@ -48,8 +63,8 @@ export const transitions = {
   // Operator can cancel the purchase before product has been marked as delivered / received
   CANCEL: 'transition/cancel',
 
-  // If provider has marked the product delivered (e.g. shipped),
-  // customer can then mark the product received
+  // Customer completes the order: from the inspection period (or, in process version 1,
+  // after the provider has marked the product delivered, e.g. shipped)
   MARK_RECEIVED: 'transition/mark-received',
 
   // If customer doesn't mark the product received manually, it can happen automatically
@@ -101,6 +116,7 @@ export const states = {
   PAYMENT_EXPIRED: 'payment-expired',
   PURCHASED: 'purchased',
   DELIVERED: 'delivered',
+  INSPECTION: 'inspection',
   RECEIVED: 'received',
   DISPUTED: 'disputed',
   CANCELED: 'canceled',
@@ -154,6 +170,9 @@ export const graph = {
       on: {
         [transitions.MARK_DELIVERED]: states.DELIVERED,
         [transitions.OPERATOR_MARK_DELIVERED]: states.DELIVERED,
+        [transitions.CONFIRM_RECEIVED_FROM_PURCHASED]: states.INSPECTION,
+        [transitions.OPERATOR_CONFIRM_RECEIVED_FROM_PURCHASED]: states.INSPECTION,
+        // Process version 1
         [transitions.MARK_RECEIVED_FROM_PURCHASED]: states.RECEIVED,
         [transitions.AUTO_CANCEL]: states.CANCELED,
         [transitions.CANCEL]: states.CANCELED,
@@ -164,10 +183,21 @@ export const graph = {
 
     [states.DELIVERED]: {
       on: {
-        [transitions.MARK_RECEIVED]: states.RECEIVED,
+        [transitions.CONFIRM_RECEIVED]: states.INSPECTION,
+        [transitions.OPERATOR_CONFIRM_RECEIVED]: states.INSPECTION,
         [transitions.AUTO_MARK_RECEIVED]: states.RECEIVED,
         [transitions.DISPUTE]: states.DISPUTED,
         [transitions.OPERATOR_DISPUTE]: states.DISPUTED,
+      },
+    },
+
+    [states.INSPECTION]: {
+      on: {
+        // Process version 1 has this transition in the DELIVERED state
+        [transitions.MARK_RECEIVED]: states.RECEIVED,
+        [transitions.AUTO_MARK_RECEIVED_FROM_INSPECTION]: states.RECEIVED,
+        [transitions.DISPUTE_IN_INSPECTION]: states.DISPUTED,
+        [transitions.OPERATOR_DISPUTE_IN_INSPECTION]: states.DISPUTED,
       },
     },
 
@@ -219,8 +249,14 @@ export const isRelevantPastTransition = transition => {
     transitions.CANCEL,
     transitions.MARK_DELIVERED,
     transitions.OPERATOR_MARK_DELIVERED,
+    transitions.CONFIRM_RECEIVED_FROM_PURCHASED,
+    transitions.OPERATOR_CONFIRM_RECEIVED_FROM_PURCHASED,
+    transitions.CONFIRM_RECEIVED,
+    transitions.OPERATOR_CONFIRM_RECEIVED,
     transitions.DISPUTE,
     transitions.OPERATOR_DISPUTE,
+    transitions.DISPUTE_IN_INSPECTION,
+    transitions.OPERATOR_DISPUTE_IN_INSPECTION,
     transitions.AUTO_COMPLETE,
     transitions.AUTO_CANCEL_FROM_DISPUTED,
     transitions.CANCEL_FROM_DISPUTED,
@@ -346,3 +382,4 @@ export const isRefunded = transition => {
 };
 
 export const statesNeedingProviderAttention = [states.PURCHASED];
+export const statesNeedingCustomerAttention = [states.INSPECTION];

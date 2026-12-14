@@ -61,7 +61,12 @@ const PanelHeading = props => {
         <span className={css.mainTitle}>
           <FormattedMessage
             id={`TransactionPage.${processName}.${transactionRole}.${processState}.title`}
-            values={{ customerName, providerName, breakline }}
+            values={{
+              customerName,
+              providerName,
+              breakline,
+              deliveryMethod: deliveryMethod || 'none',
+            }}
           />
         </span>
       </H1>

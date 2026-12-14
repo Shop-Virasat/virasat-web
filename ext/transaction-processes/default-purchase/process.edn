@@ -44,11 +44,19 @@
     {:name :action/decline-stock-reservation}],
    :from :state/pending-payment,
    :to :state/payment-expired}
-  {:name :transition/mark-received-from-purchased,
+  ;; Receiving the order starts a 3-day inspection period. The customer marks it
+  ;; received, or an operator does it when carrier tracking (Shippo) shows the
+  ;; package as delivered, whichever happens first.
+  {:name :transition/confirm-received-from-purchased,
    :actor :actor.role/customer,
-   :actions [{:name :action/stripe-create-payout}],
+   :actions [],
    :from :state/purchased,
-   :to :state/received}
+   :to :state/inspection}
+  {:name :transition/operator-confirm-received-from-purchased,
+   :actor :actor.role/operator,
+   :actions [],
+   :from :state/purchased,
+   :to :state/inspection}
   {:name :transition/mark-delivered,
    :actor :actor.role/provider,
    :actions [],
@@ -59,11 +67,44 @@
    :actions [],
    :from :state/purchased,
    :to :state/delivered}
+  {:name :transition/confirm-received,
+   :actor :actor.role/customer,
+   :actions [],
+   :from :state/delivered,
+   :to :state/inspection}
+  {:name :transition/operator-confirm-received,
+   :actor :actor.role/operator,
+   :actions [],
+   :from :state/delivered,
+   :to :state/inspection}
+  ;; During the inspection period, the customer can complete the order, which
+  ;; pays the provider right away, or dispute it. Otherwise the order is
+  ;; completed and the provider paid when the 3 days end.
   {:name :transition/mark-received,
    :actor :actor.role/customer,
    :actions [{:name :action/stripe-create-payout}],
-   :from :state/delivered,
+   :from :state/inspection,
    :to :state/received}
+  {:name :transition/auto-mark-received-from-inspection,
+   :at
+   {:fn/plus
+    [{:fn/timepoint [:time/first-entered-state :state/inspection]}
+     {:fn/period ["P3D"]}]},
+   :actions [{:name :action/stripe-create-payout}],
+   :from :state/inspection,
+   :to :state/received}
+  {:name :transition/dispute-in-inspection,
+   :actor :actor.role/customer,
+   :actions [{:name :action/update-protected-data}],
+   :from :state/inspection,
+   :to :state/disputed}
+  {:name :transition/operator-dispute-in-inspection,
+   :actor :actor.role/operator,
+   :actions [],
+   :from :state/inspection,
+   :to :state/disputed}
+  ;; If nobody marks the shipped order received, it's completed and the
+  ;; provider paid 14 days after it was shipped.
   {:name :transition/auto-mark-received,
    :at
    {:fn/plus
@@ -97,11 +138,13 @@
     {:name :action/cancel-stock-reservation}],
    :from :state/purchased,
    :to :state/canceled}
+  ;; If the provider doesn't mark the order shipped (or delivered, for pickup)
+  ;; within 10 days, it's canceled and the customer refunded.
   {:name :transition/auto-cancel,
    :at
    {:fn/plus
     [{:fn/timepoint [:time/first-entered-state :state/purchased]}
-     {:fn/period ["P14D"]}]},
+     {:fn/period ["P10D"]}]},
    :actions
    [{:name :action/calculate-full-refund}
     {:name :action/stripe-refund-payment}
@@ -231,12 +274,44 @@
      {:fn/period ["P12D"]}]},
    :to :actor.role/customer,
    :template :purchase-mark-order-received-reminder}
-  {:name :notification/order-marked-as-received-from-purchased,
-   :on :transition/mark-received-from-purchased,
+  {:name :notification/inspection-started-from-purchased-customer,
+   :on :transition/confirm-received-from-purchased,
+   :to :actor.role/customer,
+   :template :purchase-inspection-started-customer}
+  {:name :notification/inspection-started-from-purchased-provider,
+   :on :transition/confirm-received-from-purchased,
    :to :actor.role/provider,
-   :template :purchase-order-marked-as-received}
+   :template :purchase-inspection-started-provider}
+  {:name :notification/operator-inspection-started-from-purchased-customer,
+   :on :transition/operator-confirm-received-from-purchased,
+   :to :actor.role/customer,
+   :template :purchase-inspection-started-customer}
+  {:name :notification/operator-inspection-started-from-purchased-provider,
+   :on :transition/operator-confirm-received-from-purchased,
+   :to :actor.role/provider,
+   :template :purchase-inspection-started-provider}
+  {:name :notification/inspection-started-customer,
+   :on :transition/confirm-received,
+   :to :actor.role/customer,
+   :template :purchase-inspection-started-customer}
+  {:name :notification/inspection-started-provider,
+   :on :transition/confirm-received,
+   :to :actor.role/provider,
+   :template :purchase-inspection-started-provider}
+  {:name :notification/operator-inspection-started-customer,
+   :on :transition/operator-confirm-received,
+   :to :actor.role/customer,
+   :template :purchase-inspection-started-customer}
+  {:name :notification/operator-inspection-started-provider,
+   :on :transition/operator-confirm-received,
+   :to :actor.role/provider,
+   :template :purchase-inspection-started-provider}
   {:name :notification/order-marked-as-received,
    :on :transition/mark-received,
+   :to :actor.role/provider,
+   :template :purchase-order-marked-as-received}
+  {:name :notification/order-auto-marked-as-received-from-inspection,
+   :on :transition/auto-mark-received-from-inspection,
    :to :actor.role/provider,
    :template :purchase-order-marked-as-received}
   {:name :notification/shipping-time-expired,
@@ -273,6 +348,18 @@
    :template :purchase-order-operator-disputed}
   {:name :notification/purchase-order-operator-disputed-to-provider,
    :on :transition/operator-dispute,
+   :to :actor.role/provider,
+   :template :purchase-order-disputed}
+  {:name :notification/order-disputed-in-inspection,
+   :on :transition/dispute-in-inspection,
+   :to :actor.role/provider,
+   :template :purchase-order-disputed}
+  {:name :notification/purchase-order-operator-disputed-in-inspection-to-customer,
+   :on :transition/operator-dispute-in-inspection,
+   :to :actor.role/customer,
+   :template :purchase-order-operator-disputed}
+  {:name :notification/purchase-order-operator-disputed-in-inspection-to-provider,
+   :on :transition/operator-dispute-in-inspection,
    :to :actor.role/provider,
    :template :purchase-order-disputed}
   {:name :notification/order-received-from-disputed-customer,

@@ -1,0 +1,1 @@
+{{set-translations (asset "content/email-texts.json")}}{{t "PurchaseInspectionStartedCustomer.Subject" "You have 3 days to check your order for {listingTitle}" listingTitle=transaction.listing.title}}

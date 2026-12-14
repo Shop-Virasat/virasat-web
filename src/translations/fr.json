@@ -1478,7 +1478,7 @@
   "TransactionPage.default-purchase.customer.transition-mark-received.actionError": "Oups, impossible de marquer la commande comme reçue. Veuillez actualiser la page et réessayer.",
   "TransactionPage.default-purchase.provider.canceled.title": "La commande de {customerName} a été annulée.",
   "TransactionPage.default-purchase.provider.completed.title": "{customerName} a reçu la commande !",
-  "TransactionPage.default-purchase.provider.delivered.title": "Vous avez livré cette commande de {customerName}.",
+  "TransactionPage.default-purchase.provider.delivered.title": "{deliveryMethod, select, shipping {Vous avez expédié cette commande de {customerName}.} other {Vous avez livré cette commande de {customerName}.}}",
   "TransactionPage.default-purchase.provider.disputed.title": "{customerName} a contesté la commande.",
   "TransactionPage.default-purchase.provider.initial.title": "Vente initiée.",
   "TransactionPage.default-purchase.provider.inquiry.title": "{customerName} a fait une demande pour votre annonce.",

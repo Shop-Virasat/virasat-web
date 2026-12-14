@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import classNames from 'classnames';
 
 // Import util modules
@@ -15,10 +15,18 @@ import {
   isFieldForListingType,
   pickCategoryFields,
 } from '../../../../util/fieldHelpers';
-import { isBookingProcessAlias } from '../../../../transactions/transaction';
+import { displayDeliveryShipping } from '../../../../util/configHelpers';
+import { getProfileShippingAddress, isCompleteShippingAddress } from '../../../../util/shipping';
+import {
+  isBookingProcessAlias,
+  isPurchaseProcessAlias,
+} from '../../../../transactions/transaction';
 
 // Import shared components
 import { H3, ListingLink } from '../../../../components';
+
+// Import modules from parent directory
+import ShipFromAddressModal from '../ShipFromAddressModal/ShipFromAddressModal';
 
 // Import modules from this directory
 import ErrorMessage from './ErrorMessage';
@@ -273,6 +281,17 @@ const getInitialValues = (
 };
 
 /**
+ * Purchase listings are shipped with Shippo (there's no separate Delivery tab): shipping is
+ * enabled and pickup disabled when the details are saved.
+ *
+ * @param {string} transactionProcessAlias
+ * @param {Object} [listingTypeConfig]
+ * @returns {boolean} true if the listing is shipped
+ */
+const isShippedListing = (transactionProcessAlias, listingTypeConfig) =>
+  isPurchaseProcessAlias(transactionProcessAlias) && displayDeliveryShipping(listingTypeConfig);
+
+/**
  * The EditListingDetailsPanel component.
  *
  * @component
@@ -289,6 +308,11 @@ const getInitialValues = (
  * @param {boolean} props.updateInProgress - Whether the update is in progress
  * @param {Object} props.errors - The errors object
  * @param {Object} props.config - The config object
+ * @param {propTypes.currentUser} props.currentUser - The current user. Seller address is read from
+ * the profile (privateData.shippingAddress).
+ * @param {Function} props.onSaveShippingAddress - Validate (Shippo) and save the seller address.
+ * If it's missing for a shipped listing, it's asked in a modal when the form is submitted.
+ * @param {Function} props.onManageDisableScrolling - The function to disable scrolling (modal)
  * @returns {JSX.Element}
  */
 const EditListingDetailsPanel = props => {
@@ -307,9 +331,15 @@ const EditListingDetailsPanel = props => {
     updateInProgress,
     errors,
     config,
+    currentUser,
+    onSaveShippingAddress,
+    onManageDisableScrolling,
     updatePageTitle: UpdatePageTitle,
     intl,
   } = props;
+
+  // Listing values wait here while the seller adds their ship-from address in the modal
+  const [pendingUpdateValues, setPendingUpdateValues] = useState(null);
 
   const classes = classNames(rootClassName || css.root, className);
   const { publicData, state } = listing?.attributes || {};
@@ -415,6 +445,10 @@ const EditListingDetailsPanel = props => {
               nestedCategories,
               listingFields
             );
+            const listingTypeConfig = listingTypes.find(conf => conf.listingType === listingType);
+            const isShipped = isShippedListing(transactionProcessAlias, listingTypeConfig);
+            const deliveryMaybe = isShipped ? { shippingEnabled: true, pickupEnabled: false } : {};
+
             // New values for listing attributes
             const updateValues = {
               title: title.trim(),
@@ -425,10 +459,20 @@ const EditListingDetailsPanel = props => {
                 unitType,
                 ...cleanedNestedCategories,
                 ...publicListingFields,
+                ...deliveryMaybe,
               },
               privateData: privateListingFields,
               ...setNoAvailabilityForUnbookableListings(transactionProcessAlias),
             };
+
+            // Shippo needs the seller address: ask it before the listing is saved
+            const hasShipFromAddress = isCompleteShippingAddress(
+              getProfileShippingAddress(currentUser)
+            );
+            if (isShipped && !hasShipFromAddress) {
+              setPendingUpdateValues(updateValues);
+              return;
+            }
 
             onSubmit(updateValues);
           }}
@@ -464,6 +508,20 @@ const EditListingDetailsPanel = props => {
           invalidExistingListingType={!hasValidExistingListingType}
         />
       )}
+
+      <ShipFromAddressModal
+        id="EditListingDetailsPanel.shipFromAddressModal"
+        isOpen={!!pendingUpdateValues}
+        onClose={() => setPendingUpdateValues(null)}
+        onSaved={() => {
+          const updateValues = pendingUpdateValues;
+          setPendingUpdateValues(null);
+          onSubmit(updateValues);
+        }}
+        currentUser={currentUser}
+        onSaveShippingAddress={onSaveShippingAddress}
+        onManageDisableScrolling={onManageDisableScrolling}
+      />
     </main>
   );
 };

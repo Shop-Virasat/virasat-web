@@ -5,6 +5,10 @@ import {
   ConditionalResolver,
 } from '../../transactions/transaction';
 
+// From this default-purchase process version onwards, receiving the order starts a 3-day
+// inspection period. Transactions keep the process version they were created with.
+const INSPECTION_PROCESS_VERSION = 2;
+
 /**
  * Get state data against product process for TransactionPage's UI.
  * I.e. info about showing action buttons, current state etc.
@@ -16,6 +20,7 @@ export const getStateDataForPurchaseProcess = (txInfo, processInfo) => {
   const { transaction, transactionRole, nextTransitions } = txInfo;
   const isProviderBanned = transaction?.provider?.attributes?.banned;
   const isShippable = transaction?.attributes?.protectedData?.deliveryMethod === 'shipping';
+  const hasInspection = transaction?.attributes?.processVersion >= INSPECTION_PROCESS_VERSION;
   const _ = CONDITIONAL_RESOLVER_WILDCARD;
 
   const {
@@ -27,6 +32,14 @@ export const getStateDataForPurchaseProcess = (txInfo, processInfo) => {
     actionButtonProps,
     leaveReviewProps,
   } = processInfo;
+
+  // The customer's "I've received my order" button: it starts the inspection period, or in the
+  // old process version, completes the order right away.
+  const markReceivedButtonProps = transitionName =>
+    actionButtonProps(transitionName, CUSTOMER, {
+      actionButtonTranslationId: `TransactionPage.${processName}.${CUSTOMER}.transition-mark-received.actionButton`,
+      actionButtonTranslationErrorId: `TransactionPage.${processName}.${CUSTOMER}.transition-mark-received.actionError`,
+    });
 
   return new ConditionalResolver([processState, transactionRole])
     .cond([states.INQUIRY, CUSTOMER], () => {
@@ -48,7 +61,11 @@ export const getStateDataForPurchaseProcess = (txInfo, processInfo) => {
         showDetailCardHeadings: true,
         showActionButtons: true,
         showExtraInfo: true,
-        primaryButtonProps: actionButtonProps(transitions.MARK_RECEIVED_FROM_PURCHASED, CUSTOMER),
+        primaryButtonProps: markReceivedButtonProps(
+          hasInspection
+            ? transitions.CONFIRM_RECEIVED_FROM_PURCHASED
+            : transitions.MARK_RECEIVED_FROM_PURCHASED
+        ),
       };
     })
     .cond([states.PURCHASED, PROVIDER], () => {
@@ -73,8 +90,28 @@ export const getStateDataForPurchaseProcess = (txInfo, processInfo) => {
         showDetailCardHeadings: true,
         showDispute: true,
         showActionButtons: true,
-        primaryButtonProps: actionButtonProps(transitions.MARK_RECEIVED, CUSTOMER),
+        primaryButtonProps: markReceivedButtonProps(
+          hasInspection ? transitions.CONFIRM_RECEIVED : transitions.MARK_RECEIVED
+        ),
       };
+    })
+    .cond([states.INSPECTION, CUSTOMER], () => {
+      // The customer has 3 days to check the order: complete it (pays the provider) or dispute it
+      return {
+        processName,
+        processState,
+        showDetailCardHeadings: true,
+        showExtraInfo: true,
+        showDispute: true,
+        showActionButtons: true,
+        primaryButtonProps: actionButtonProps(transitions.MARK_RECEIVED, CUSTOMER, {
+          actionButtonTranslationId: `TransactionPage.${processName}.${CUSTOMER}.inspection.completeOrder`,
+          actionButtonTranslationErrorId: `TransactionPage.${processName}.${CUSTOMER}.inspection.completeOrderError`,
+        }),
+      };
+    })
+    .cond([states.INSPECTION, PROVIDER], () => {
+      return { processName, processState, showDetailCardHeadings: true, showExtraInfo: true };
     })
     .cond([states.COMPLETED, _], () => {
       return {

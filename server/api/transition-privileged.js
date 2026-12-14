@@ -11,6 +11,7 @@ const {
   throwErrorIfNegotiationOfferHasInvalidHistory,
 } = require('../api-util/negotiation');
 const { sanitizePushPaymentBodyParams } = require('../api-util/pushPaymentMethodValidation');
+const { resolveShippingFeeMaybe } = require('../services/shipping/fee');
 const {
   createCookieTokenStore,
   getSdk,
@@ -154,19 +155,24 @@ module.exports = (req, res) => {
       const { providerCommission, customerCommission } =
         commissionAsset?.type === 'jsonAsset' ? commissionAsset.attributes.data : {};
 
-      lineItems = transactionLineItems(
-        listing,
-        getFullOrderData(orderData, bodyParams, currency, existingOffers),
-        providerCommission,
-        customerCommission
+      // Shipping fee is fetched from Shippo (the rate selected by customer)
+      return resolveShippingFeeMaybe({ orderData, listing, currency, isSpeculative }).then(
+        shippingFee => {
+          lineItems = transactionLineItems(
+            listing,
+            { ...getFullOrderData(orderData, bodyParams, currency, existingOffers), shippingFee },
+            providerCommission,
+            customerCommission
+          );
+
+          // If the client sends expectedPayinTotal (checkout payment flows), ensure it
+          assertExpectedPayinTotal(lineItems, orderData?.expectedPayinTotal);
+
+          metadataMaybe = getUpdatedMetadata(orderData, transitionName, existingMetadata);
+
+          return getTrustedSdk(req, res, tokenStore);
+        }
       );
-
-      // If the client sends expectedPayinTotal (checkout payment flows), ensure it
-      assertExpectedPayinTotal(lineItems, orderData?.expectedPayinTotal);
-
-      metadataMaybe = getUpdatedMetadata(orderData, transitionName, existingMetadata);
-
-      return getTrustedSdk(req, res, tokenStore);
     })
     .then(trustedSdk => {
       // Pass role based params to make sure that protectedData only contains protected data
