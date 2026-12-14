@@ -1054,7 +1054,7 @@ export const TransactionPageComponent = props => {
     <Page
       title={intl.formatMessage(
         { id: 'TransactionPage.schemaTitle' },
-        { title: listingTitle, h1: pageHeading }
+        { title: listingTitle, h1: pageHeading, role: transactionRole }
       )}
       scrollingDisabled={scrollingDisabled}
     >
