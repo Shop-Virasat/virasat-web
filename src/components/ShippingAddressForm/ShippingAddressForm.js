@@ -13,6 +13,7 @@ import getCountryCodes from '../../translations/countryCodes';
 // Import shared components
 import {
   Form,
+  FieldCheckbox,
   FieldPhoneNumberInput,
   FieldSelect,
   FieldTextInput,
@@ -71,6 +72,8 @@ const SaveAddressError = props => {
  * @param {propTypes.error} [props.saveAddressError] - Error from saving the address. If it has
  * code 'invalid-address', Shippo's validation messages are shown.
  * @param {boolean} [props.addressSaved] - Whether the address was just saved
+ * @param {string} [props.saveAddressLabel] - If given, a "save this address" checkbox is shown
+ * with this label. Its value is submitted as values.saveAddress (an array, ['save'] when checked).
  * @returns {JSX.Element} ShippingAddressForm component
  */
 const ShippingAddressForm = props => {
@@ -93,6 +96,7 @@ const ShippingAddressForm = props => {
           addressSaved,
           submitButtonText,
           saveAddressError,
+          saveAddressLabel,
         } = formRenderProps;
 
         const classes = classNames(rootClassName || css.root, className);
@@ -199,6 +203,16 @@ const ShippingAddressForm = props => {
                 <option value={US_COUNTRY}>{usCountryName}</option>
               </FieldSelect>
             </div>
+
+            {saveAddressLabel ? (
+              <FieldCheckbox
+                id={`${formId}.saveAddress`}
+                className={css.field}
+                name="saveAddress"
+                value="save"
+                label={saveAddressLabel}
+              />
+            ) : null}
 
             {saveAddressError ? <SaveAddressError error={saveAddressError} /> : null}
 

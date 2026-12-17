@@ -10,6 +10,11 @@
  *   (server/services/shipping/packages.js).
  */
 
+import { formatMoney } from './currency';
+import { types as sdkTypes } from './sdkLoader';
+
+const { Money } = sdkTypes;
+
 export const US_COUNTRY = 'US';
 
 // Address types of the Shipping addresses page. The address is validated with Shippo and saved
@@ -84,3 +89,13 @@ export const formatShippingAddressLine = address => {
   const stateAndZip = [state, zip].filter(Boolean).join(' ');
   return [street1, streetNo, city, stateAndZip].filter(Boolean).join(', ');
 };
+
+/**
+ * Format a Shippo rate amount (e.g. "8.79") to a money string.
+ *
+ * @param {Object} intl
+ * @param {Object} rate Shippo rate with amount and currency
+ * @returns {string} formatted price
+ */
+export const formatShippingRatePrice = (intl, rate) =>
+  formatMoney(intl, new Money(Math.round(Number(rate.amount) * 100), rate.currency));

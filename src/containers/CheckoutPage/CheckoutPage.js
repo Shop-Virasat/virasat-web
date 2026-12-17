@@ -193,8 +193,6 @@ const CheckoutPage = props => {
     initiateOrderError,
     confirmPaymentError,
     shipment,
-    fetchShippingRatesInProgress,
-    fetchShippingRatesError,
   } = useSelector(state => state.CheckoutPage);
 
   const currentUser = useSelector(state => state.user.currentUser);
@@ -240,9 +238,10 @@ const CheckoutPage = props => {
     params => dispatch(saveShippingAddressThunk(params)).unwrap(),
     [dispatch]
   );
-  const onFetchShippingRates = useCallback(listingId => dispatch(fetchShippingRates(listingId)), [
-    dispatch,
-  ]);
+  const onFetchShippingRates = useCallback(
+    (listingId, shipToAddress) => dispatch(fetchShippingRates(listingId, shipToAddress)),
+    [dispatch]
+  );
   const onSavePaymentMethod = useCallback(
     (stripeCustomer, stripePaymentMethodId) =>
       dispatch(savePaymentMethod(stripeCustomer, stripePaymentMethodId)),
@@ -305,8 +304,6 @@ const CheckoutPage = props => {
       onSaveShippingAddress={onSaveShippingAddress}
       onFetchShippingRates={onFetchShippingRates}
       shipment={shipment}
-      fetchShippingRatesInProgress={fetchShippingRatesInProgress}
-      fetchShippingRatesError={fetchShippingRatesError}
       pageData={pageData}
       setPageData={setPageData}
       isDataLoaded={isDataLoaded}

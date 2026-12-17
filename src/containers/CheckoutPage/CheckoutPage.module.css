@@ -531,3 +531,25 @@
 .spinner {
   margin: auto;
 }
+
+.shippingRateLoading {
+  composes: marketplaceSmallFontStyles from global;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--colorGrey700);
+  margin: 0;
+}
+
+.shippingRateSpinner {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  stroke: var(--marketplaceColor);
+}
+
+.shippingRateError {
+  composes: marketplaceSmallFontStyles from global;
+  color: var(--colorFail);
+  margin: 12px 0 0 0;
+}

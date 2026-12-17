@@ -1553,11 +1553,10 @@
   "ShippingAddressesPage.saveAddress": "Save address",
   "ShippingAddressForm.invalidAddress": "We couldn't verify this address. Check it and try again.",
   "CheckoutPage.shippingAddressHeading": "Delivery address",
-  "CheckoutPage.shippingMethodHeading": "Shipping method",
+  "CheckoutPage.shippingMethodHeading": "Shipping",
   "CheckoutPage.shipToHeading": "Delivery address",
   "CheckoutPage.changeShippingAddress": "Change address",
-  "CheckoutPage.changeShippingMethod": "Change",
-  "CheckoutPage.saveShippingAddress": "Next: Shipping method",
+  "CheckoutPage.saveShippingAddress": "Next: Payment",
   "ShippingAddressForm.nameLabel": "Name",
   "ShippingAddressForm.namePlaceholder": "Jane Doe",
   "ShippingAddressForm.nameRequired": "Name is required.",
@@ -1582,8 +1581,6 @@
   "ShippingAddressForm.countryLabel": "Country",
   "ShippingAddressForm.saveFailed": "Failed to save the address. Please try again.",
   "ShippingAddressForm.submit": "Save address",
-  "ShippingMethodForm.fetchFailed": "We could not load shipping rates. Please try again.",
-  "ShippingMethodForm.noRates": "No shipping rates found for this address. Check the address or contact support.",
   "TransactionPanel.shippingDetailsHeading": "Shipping details",
   "TransactionPanel.trackingNumber": "Tracking number: {trackingNumber}",
   "TransactionPanel.trackingUrl": "Track shipment",
@@ -1610,5 +1607,9 @@
   "ShipFromAddressModal.helper": "Where you ship your sold items from. It's printed on your shipping labels and saved to your account, so you only need to add it once.",
   "ShipFromAddressModal.saveAndContinue": "Save and continue",
   "ShipFromAddressModal.close": "Close",
-  "EditListingWizard.missingShippingDetails": "Add your seller address and the package size before you publish."
+  "EditListingWizard.missingShippingDetails": "Add your seller address and the package size before you publish.",
+  "CheckoutPage.saveShipToAddressForLater": "Save this address for next time",
+  "CheckoutPage.loadingShippingRate": "Getting the shipping price…",
+  "CheckoutPage.noShippingRate": "We couldn't find a shipping option for this address. Check the address, or contact us if it keeps happening.",
+  "CheckoutPage.shippingRateFailed": "We couldn't get the shipping price. Please try again."
 }

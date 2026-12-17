@@ -154,8 +154,6 @@ describe('CheckoutPage', () => {
     onSaveShippingAddress: () => Promise.resolve(),
     onFetchShippingRates: noop,
     shipment: null,
-    fetchShippingRatesInProgress: false,
-    fetchShippingRatesError: null,
   };
 
   it('Check that purchase has relevant info', () => {
@@ -184,6 +182,10 @@ describe('CheckoutPage', () => {
     expect(
       screen.getByRole('combobox', { name: 'ShippingAddressForm.stateLabel' })
     ).toBeInTheDocument();
+    // With no saved address, the address is saved for next time by default
+    expect(
+      screen.getByRole('checkbox', { name: 'CheckoutPage.saveShipToAddressForLater' })
+    ).toBeChecked();
     expect(
       screen.getByRole('button', { name: 'CheckoutPage.saveShippingAddress' })
     ).toBeInTheDocument();
@@ -194,47 +196,64 @@ describe('CheckoutPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('Check that purchase with saved ship-to address shows rates and then payment', async () => {
-    const user = userEvent.setup();
+  const shippingRate = {
+    objectId: 'rate-1',
+    provider: 'USPS',
+    servicelevelName: 'Ground Advantage',
+    durationTerms: 'Delivery in 2 to 5 days.',
+    amount: '8.79',
+    currency: 'USD',
+  };
+
+  // onFetchShippingRates resolves with the thunk's action; the server returns the one rate used
+  const fetchShippingRatesWith = payload =>
+    jest.fn((listingId, oneTimeAddress) =>
+      Promise.resolve({
+        payload: {
+          shipmentId: 'shipment-1',
+          rates: [shippingRate],
+          messages: [],
+          ...(oneTimeAddress ? { shipToAddress: oneTimeAddress } : {}),
+          ...payload,
+        },
+      })
+    );
+
+  const savedAddressProps = overrides => ({
+    ...purchaseProps,
+    currentUser: createCurrentUser('currentUser', {
+      profile: { firstName: 'Jane', lastName: 'Rider', privateData: { shipToAddress } },
+    }),
+    shipment: { shipmentId: 'shipment-1', rates: [shippingRate], messages: [] },
+    ...overrides,
+  });
+
+  it('Check that purchase with saved ship-to address goes straight to payment', async () => {
     const fetchSpeculatedTransaction = jest.fn();
-    const onFetchShippingRates = jest.fn();
-    const rate = {
-      objectId: 'rate-1',
-      provider: 'USPS',
-      servicelevelName: 'Priority Mail',
-      durationTerms: 'Delivery within 1, 2, or 3 days.',
-      amount: '8.79',
-      currency: 'USD',
-    };
-    const props = {
-      ...purchaseProps,
-      currentUser: createCurrentUser('currentUser', {
-        profile: { firstName: 'Jane', lastName: 'Rider', privateData: { shipToAddress } },
-      }),
-      fetchSpeculatedTransaction,
-      onFetchShippingRates,
-      shipment: { shipmentId: 'shipment-1', rates: [rate], messages: [] },
-    };
+    const onFetchShippingRates = fetchShippingRatesWith();
+    render(
+      <CheckoutPageWithPayment
+        {...savedAddressProps({ fetchSpeculatedTransaction, onFetchShippingRates })}
+      />
+    );
 
-    render(<CheckoutPageWithPayment {...props} />);
+    // Step 2: payment. There's no shipping-method step: the rate is picked automatically.
+    const paymentHeading = 'StripePaymentForm.paymentHeading';
+    expect(await screen.findByRole('heading', { name: paymentHeading })).toBeInTheDocument();
+    expect(onFetchShippingRates).toHaveBeenCalledWith(purchaseListing.id, undefined);
 
-    // Step 2: shipping method
-    expect(onFetchShippingRates).toHaveBeenCalledWith(purchaseListing.id);
-    const shippingMethodHeading = 'CheckoutPage.shippingMethodHeading';
-    expect(screen.getByRole('heading', { name: shippingMethodHeading })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /USPS/ }));
-
-    // Transaction is speculated again with the selected rate
+    // Transaction is speculated again with the rate
     expect(fetchSpeculatedTransaction).toHaveBeenCalled();
     const [orderParams] = fetchSpeculatedTransaction.mock.calls[0];
     expect(orderParams.shippingRateId).toEqual('rate-1');
     expect(orderParams.protectedData.shipmentId).toEqual('shipment-1');
 
-    // Step 3: payment
     expect(screen.getByRole('heading', { name: 'CheckoutPage.shipToHeading' })).toBeInTheDocument();
-    const paymentHeading = 'StripePaymentForm.paymentHeading';
-    expect(screen.getByRole('heading', { name: paymentHeading })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'CheckoutPage.shippingMethodHeading' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/USPS · Ground Advantage/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /USPS/ })).not.toBeInTheDocument();
     const billingDetails = 'StripePaymentForm.billingDetails';
     expect(screen.getByRole('heading', { name: billingDetails })).toBeInTheDocument();
     // Billing address is prefilled with the ship-to address
@@ -242,11 +261,80 @@ describe('CheckoutPage', () => {
       screen.getByRole('textbox', { name: 'StripePaymentAddress.addressLine1Label' })
     ).toHaveValue('1 Stable Lane');
     expect(
-      screen.getByRole('textbox', { name: 'StripePaymentForm.messageLabel' })
-    ).toBeInTheDocument();
-    expect(
       screen.getByRole('button', { name: 'StripePaymentForm.submitPaymentInfo' })
     ).toBeInTheDocument();
+  });
+
+  it('Check that a changed address is used for this order only, unless saved', async () => {
+    const user = userEvent.setup();
+    const onSaveShippingAddress = jest.fn(() => Promise.resolve());
+    const onFetchShippingRates = fetchShippingRatesWith();
+    render(
+      <CheckoutPageWithPayment
+        {...savedAddressProps({ onSaveShippingAddress, onFetchShippingRates })}
+      />
+    );
+
+    const paymentHeading = 'StripePaymentForm.paymentHeading';
+    await screen.findByRole('heading', { name: paymentHeading });
+    await user.click(screen.getByRole('button', { name: 'CheckoutPage.changeShippingAddress' }));
+
+    // The saved address is prefilled, and it's not overwritten by default
+    const street = screen.getByRole('textbox', { name: 'ShippingAddressForm.streetLabel' });
+    expect(street).toHaveValue('1 Stable Lane');
+    expect(
+      screen.getByRole('checkbox', { name: 'CheckoutPage.saveShipToAddressForLater' })
+    ).not.toBeChecked();
+
+    await user.clear(street);
+    await user.type(street, '9 Gift Road');
+    await user.click(screen.getByRole('button', { name: 'CheckoutPage.saveShippingAddress' }));
+
+    expect(await screen.findByRole('heading', { name: paymentHeading })).toBeInTheDocument();
+    expect(onSaveShippingAddress).not.toHaveBeenCalled();
+    expect(onFetchShippingRates).toHaveBeenLastCalledWith(
+      purchaseListing.id,
+      expect.objectContaining({ street1: '9 Gift Road', city: 'Wellington' })
+    );
+    expect(screen.getByText(/9 Gift Road/)).toBeInTheDocument();
+  });
+
+  it('Check that a checked address is saved before the rate is fetched', async () => {
+    const user = userEvent.setup();
+    const onSaveShippingAddress = jest.fn(() => Promise.resolve());
+    const onFetchShippingRates = fetchShippingRatesWith();
+    render(
+      <CheckoutPageWithPayment
+        {...savedAddressProps({ onSaveShippingAddress, onFetchShippingRates })}
+      />
+    );
+
+    await screen.findByRole('heading', { name: 'StripePaymentForm.paymentHeading' });
+    await user.click(screen.getByRole('button', { name: 'CheckoutPage.changeShippingAddress' }));
+    await user.click(
+      screen.getByRole('checkbox', { name: 'CheckoutPage.saveShipToAddressForLater' })
+    );
+    await user.click(screen.getByRole('button', { name: 'CheckoutPage.saveShippingAddress' }));
+
+    await screen.findByRole('heading', { name: 'StripePaymentForm.paymentHeading' });
+    expect(onSaveShippingAddress).toHaveBeenCalledWith(
+      expect.objectContaining({ addressType: 'shipTo' })
+    );
+    // Rates for the saved address
+    expect(onFetchShippingRates).toHaveBeenLastCalledWith(purchaseListing.id, undefined);
+  });
+
+  it('Check that checkout stays on the address step if there is no rate', async () => {
+    const onFetchShippingRates = fetchShippingRatesWith({ rates: [] });
+    render(<CheckoutPageWithPayment {...savedAddressProps({ onFetchShippingRates })} />);
+
+    expect(await screen.findByText('CheckoutPage.noShippingRate')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'CheckoutPage.saveShippingAddress' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'StripePaymentForm.paymentHeading' })
+    ).not.toBeInTheDocument();
   });
 
   it('Check that booking has relevant info', () => {

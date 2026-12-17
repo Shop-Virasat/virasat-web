@@ -4,10 +4,11 @@ const { getShippoAddress, isCompleteShippingAddress } = require('./address');
 const { getShipmentMetadata, getShippingFeeAmount } = require('./fee');
 const { getShippoParcel } = require('./packages');
 
-// Services offered at checkout (Shippo service level tokens): the cheapest, a faster one, and
-// UPS Ground, which is often cheaper for the heavy bridal boxes. If the Shippo account returns
-// none of these (e.g. other carriers are connected), every rate is shown.
-const CHECKOUT_SERVICE_LEVELS = ['usps_ground_advantage', 'usps_priority', 'ups_ground'];
+// Checkout has no shipping-method step: every order ships with USPS Ground Advantage (Shippo
+// service level token). If it isn't available for the addresses, the cheapest USPS service is
+// used, and then the cheapest service of any carrier, so that checkout is never blocked.
+const CHECKOUT_SERVICE_LEVEL = 'usps_ground_advantage';
+const FALLBACK_CARRIER = 'USPS';
 
 const createError = (status, message) => {
   const error = new Error(message);
@@ -29,22 +30,27 @@ const mapRate = rate => ({
   currency: rate.currency,
 });
 
+const cheapest = rates =>
+  rates.reduce(
+    (min, rate) => (!min || Number(rate.amount) < Number(min.amount) ? rate : min),
+    null
+  );
+
 /**
- * Pick the rates shown at checkout: rates in the listing's currency, for the checkout services
- * (or all services if none of them is available), cheapest first.
+ * Pick the one rate used at checkout, in the listing's currency: USPS Ground Advantage, or the
+ * cheapest USPS service, or the cheapest service of any carrier.
  *
  * @param {Array<Object>} rates Shippo rates (SDK format)
  * @param {string} currency listing's currency
- * @returns {Array<Object>} rates for the client app
+ * @returns {Array<Object>} the picked rate for the client app, or [] if there are no rates
  */
 const pickCheckoutRates = (rates = [], currency) => {
-  const inCurrency = rates.filter(rate => rate.currency === currency);
-  const checkoutServices = inCurrency.filter(rate =>
-    CHECKOUT_SERVICE_LEVELS.includes(rate.servicelevel?.token)
-  );
-  return (checkoutServices.length > 0 ? checkoutServices : inCurrency)
-    .map(mapRate)
-    .sort((a, b) => Number(a.amount) - Number(b.amount));
+  const inCurrency = (rates || []).filter(rate => rate.currency === currency);
+  const picked =
+    cheapest(inCurrency.filter(rate => rate.servicelevel?.token === CHECKOUT_SERVICE_LEVEL)) ||
+    cheapest(inCurrency.filter(rate => rate.provider === FALLBACK_CARRIER)) ||
+    cheapest(inCurrency);
+  return picked ? [mapRate(picked)] : [];
 };
 
 /**
@@ -106,7 +112,7 @@ const getShippingRatesForListing = async ({ listingId, shipToAddress, customerEm
 };
 
 module.exports = {
-  CHECKOUT_SERVICE_LEVELS,
+  CHECKOUT_SERVICE_LEVEL,
   pickCheckoutRates,
   getShippingRatesForListing,
 };

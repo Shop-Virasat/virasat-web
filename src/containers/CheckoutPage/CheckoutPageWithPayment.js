@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 // Import contexts and util modules
 import { FormattedMessage, intlShape } from '../../util/reactIntl';
@@ -11,7 +11,9 @@ import { propTypes } from '../../util/types';
 import { ensureTransaction } from '../../util/data';
 import { createSlug } from '../../util/urlHelpers';
 import {
+  INVALID_ADDRESS_ERROR_CODE,
   SHIP_TO_ADDRESS,
+  formatShippingRatePrice,
   getProfileShipToAddress,
   isCompleteShippingAddress,
 } from '../../util/shipping';
@@ -32,6 +34,7 @@ import {
 import {
   H3,
   H4,
+  IconSpinner,
   InlineTextButton,
   NamedLink,
   OrderBreakdown,
@@ -60,9 +63,6 @@ import {
 import { getErrorMessages } from './ErrorMessages';
 
 import StripePaymentForm from './StripePaymentForm/StripePaymentForm';
-import ShippingMethodForm, {
-  formatShippingRatePrice,
-} from './ShippingMethodForm/ShippingMethodForm';
 import DetailsSideCard from './DetailsSideCard';
 import MobileListingImage from './MobileListingImage';
 import MobileOrderBreakdown from './MobileOrderBreakdown';
@@ -93,7 +93,8 @@ const paymentFlow = (cardPaymentMode, saveAfterOnetimePayment) => {
 
 // Checkout steps when the order is shipped with Shippo
 const STEP_ADDRESS = 'address';
-const STEP_SHIPPING_METHOD = 'shippingMethod';
+// Error code when Shippo returns no rate for the addresses
+const NO_SHIPPING_RATE_ERROR_CODE = 'no-shipping-rate';
 const STEP_PAYMENT = 'payment';
 
 const capitalizeString = s => `${s.charAt(0).toUpperCase()}${s.substr(1)}`;
@@ -611,8 +612,6 @@ const onStripeInitialized = (stripe, process, props) => {
  * ship-to address to user's privateData
  * @param {Function} props.onFetchShippingRates - The function to fetch Shippo rates for the listing
  * @param {Object} props.shipment - Shippo shipment with rates: { shipmentId, rates, messages }
- * @param {boolean} props.fetchShippingRatesInProgress - Whether the Shippo rates are being fetched
- * @param {propTypes.error} props.fetchShippingRatesError - The error from fetching Shippo rates
  * @returns {JSX.Element}
  */
 export const CheckoutPageWithPayment = props => {
@@ -654,17 +653,18 @@ export const CheckoutPageWithPayment = props => {
     onSaveShippingAddress,
     onFetchShippingRates,
     shipment,
-    fetchShippingRatesInProgress,
-    fetchShippingRatesError,
   } = props;
 
-  // Shippo checkout steps: ship-to address => shipping method (rate) => payment
+  // Shippo checkout steps: ship-to address => payment
   const [checkoutStep, setCheckoutStep] = useState(STEP_ADDRESS);
   const [selectedShippingRate, setSelectedShippingRate] = useState(null);
-  const [pendingShippingRateId, setPendingShippingRateId] = useState(null);
+  const [shippingRateError, setShippingRateError] = useState(null);
+  const [loadingSavedAddressRate, setLoadingSavedAddressRate] = useState(false);
   const [saveShipToAddressInProgress, setSaveShipToAddressInProgress] = useState(false);
   const [saveShipToAddressError, setSaveShipToAddressError] = useState(null);
-  const didAutoAdvanceToShippingMethod = useRef(false);
+  // A ship-to address the customer uses for this order only (validated by Shippo, not saved)
+  const [oneTimeShipToAddress, setOneTimeShipToAddress] = useState(null);
+  const didAutoContinueToPayment = useRef(false);
 
   // Since the listing data is already given from the ListingPage
   // and stored to handle refreshes, it might not have the possible
@@ -718,13 +718,22 @@ export const CheckoutPageWithPayment = props => {
   const isShippingCheckout =
     orderData?.deliveryMethod === 'shipping' &&
     !hasTransactionPassedPendingPayment(existingTransaction, process);
-  const shipToAddress = getProfileShipToAddress(currentUser);
-  const hasShipToAddress = isCompleteShippingAddress(shipToAddress);
+  const savedShipToAddress = getProfileShipToAddress(currentUser);
+  const hasShipToAddress = isCompleteShippingAddress(savedShipToAddress);
+  // The address this order is shipped to: the one-time address, or the saved one
+  const shipToAddress = oneTimeShipToAddress || savedShipToAddress;
+  const shipToAddressKey = JSON.stringify(shipToAddress);
+  // The "save this address" checkbox is checked by default only if no address is saved yet.
+  // Unchecked, the address is used for this order only and the saved address stays the same.
+  const shipToAddressFormInitialValues = useMemo(
+    () => ({ ...shipToAddress, saveAddress: hasShipToAddress ? [] : ['save'] }),
+    [shipToAddressKey, hasShipToAddress]
+  );
 
   // Speculate the transaction again, so that the order breakdown shows the shipping fee.
-  const speculateWithShippingRate = shippingRate => {
+  const speculateWithShippingRate = (shippingRate, shipmentId) => {
     const shippingRateParams = shippingRate
-      ? { shippingRateId: shippingRate.objectId, shipmentId: shipment?.shipmentId }
+      ? { shippingRateId: shippingRate.objectId, shipmentId }
       : {};
     const orderParams = getOrderParams(
       pageData,
@@ -747,55 +756,81 @@ export const CheckoutPageWithPayment = props => {
     );
   };
 
-  const showShippingMethodStep = () => {
-    if (selectedShippingRate) {
-      setSelectedShippingRate(null);
-      speculateWithShippingRate(null);
-    }
-    setCheckoutStep(STEP_SHIPPING_METHOD);
-    onFetchShippingRates(listing.id);
+  // Checkout has two steps: ship-to address, then payment. There's no shipping-method step: the
+  // server returns the one rate used (USPS Ground Advantage, or the cheapest available service),
+  // and the order breakdown is updated with it before the payment form is shown.
+  // oneTimeAddress: an address for this order only (validated by Shippo, but not saved).
+  const fetchShippingRateAndContinue = oneTimeAddress => {
+    setSelectedShippingRate(null);
+    setShippingRateError(null);
+    return Promise.resolve(onFetchShippingRates(listing.id, oneTimeAddress))
+      .then(action => {
+        if (action?.error) {
+          throw action.payload || action.error;
+        }
+        const { rates = [], shipmentId, shipToAddress: validatedAddress } = action?.payload || {};
+        const rate = rates[0];
+        if (!rate) {
+          throw { code: NO_SHIPPING_RATE_ERROR_CODE };
+        }
+        setOneTimeShipToAddress(oneTimeAddress ? validatedAddress || oneTimeAddress : null);
+        setSelectedShippingRate(rate);
+        return speculateWithShippingRate(rate, shipmentId);
+      })
+      .then(action => {
+        // Speculation errors are shown by the page (speculateTransactionError)
+        if (!action?.error) {
+          setCheckoutStep(STEP_PAYMENT);
+        }
+      })
+      .catch(e => {
+        setShippingRateError(e);
+        setCheckoutStep(STEP_ADDRESS);
+      });
   };
 
-  // If the customer has saved a ship-to address earlier, start from the shipping method step.
+  // If the customer has saved a ship-to address earlier, go straight to the payment step.
   useEffect(() => {
-    if (isShippingCheckout && hasShipToAddress && !didAutoAdvanceToShippingMethod.current) {
-      didAutoAdvanceToShippingMethod.current = true;
-      showShippingMethodStep();
+    if (isShippingCheckout && hasShipToAddress && !didAutoContinueToPayment.current) {
+      didAutoContinueToPayment.current = true;
+      setLoadingSavedAddressRate(true);
+      fetchShippingRateAndContinue().then(() => setLoadingSavedAddressRate(false));
     }
   }, [isShippingCheckout, hasShipToAddress]);
 
   const handleSaveShipToAddress = values => {
-    const { name, phone, street1, streetNo = '', city, state, zip, country } = values;
+    const { name, phone, street1, streetNo = '', city, state, zip, country, saveAddress } = values;
     const address = { name, phone, street1, streetNo, city, state, zip, country };
+    const shouldSaveAddress = Array.isArray(saveAddress) && saveAddress.includes('save');
 
     setSaveShipToAddressInProgress(true);
     setSaveShipToAddressError(null);
-    // Ship-to address is validated with Shippo and saved to the user's privateData,
-    // so that it's prefilled next time (it's also managed on the Shipping addresses page).
-    onSaveShippingAddress({ addressType: SHIP_TO_ADDRESS, address })
-      .then(() => {
-        setSaveShipToAddressInProgress(false);
-        didAutoAdvanceToShippingMethod.current = true;
-        showShippingMethodStep();
-      })
-      .catch(e => {
-        setSaveShipToAddressInProgress(false);
-        setSaveShipToAddressError(e);
-      });
+    setShippingRateError(null);
+    didAutoContinueToPayment.current = true;
+
+    // Saved: the address is validated with Shippo and saved to the user's privateData, so that
+    // it's prefilled next time (it's also managed on the Shipping addresses page).
+    // Not saved: the address is used for this order only, and the saved address stays the same.
+    const continueToPayment = shouldSaveAddress
+      ? onSaveShippingAddress({ addressType: SHIP_TO_ADDRESS, address }).then(
+          () => fetchShippingRateAndContinue(),
+          e => setSaveShipToAddressError(e)
+        )
+      : fetchShippingRateAndContinue(address);
+
+    continueToPayment.then(() => setSaveShipToAddressInProgress(false));
   };
 
-  // Move to the payment step only after the line-items (shipping fee) are updated.
-  const handleSelectShippingRate = shippingRate => {
-    setSelectedShippingRate(shippingRate);
-    setPendingShippingRateId(shippingRate.objectId);
-    speculateWithShippingRate(shippingRate).then(action => {
-      setPendingShippingRateId(null);
-      // Speculation errors are shown by the page (speculateTransactionError)
-      if (!action?.error) {
-        setCheckoutStep(STEP_PAYMENT);
-      }
-    });
-  };
+  // Shippo couldn't validate a one-time address: its messages are shown in the address form.
+  // Other errors (no rate for the address, Shippo failing) are shown under the form.
+  const isInvalidShipToAddress = shippingRateError?.code === INVALID_ADDRESS_ERROR_CODE;
+  const invalidShipToAddressError = isInvalidShipToAddress ? shippingRateError : null;
+  const shippingRateErrorMessageId =
+    !shippingRateError || isInvalidShipToAddress
+      ? null
+      : shippingRateError.code === NO_SHIPPING_RATE_ERROR_CODE || shippingRateError.status === 400
+      ? 'CheckoutPage.noShippingRate'
+      : 'CheckoutPage.shippingRateFailed';
 
   // Allow showing page when currentUser is still being downloaded,
   // but show payment form only when user info is loaded.
@@ -981,44 +1016,36 @@ export const CheckoutPageWithPayment = props => {
               <div className={css.shippingStep}>
                 <div className={css.shippingStepHeader}>
                   <H4 as="h2" className={css.shippingStepHeading}>
-                    {checkoutStep === STEP_ADDRESS ? (
-                      <FormattedMessage id="CheckoutPage.shippingAddressHeading" />
-                    ) : (
-                      <FormattedMessage id="CheckoutPage.shippingMethodHeading" />
-                    )}
+                    <FormattedMessage id="CheckoutPage.shippingAddressHeading" />
                   </H4>
-                  {checkoutStep === STEP_SHIPPING_METHOD ? (
-                    <InlineTextButton
-                      type="button"
-                      className={css.shippingStepChange}
-                      onClick={() => setCheckoutStep(STEP_ADDRESS)}
-                    >
-                      <FormattedMessage id="CheckoutPage.changeShippingAddress" />
-                    </InlineTextButton>
-                  ) : null}
                 </div>
 
-                {checkoutStep === STEP_ADDRESS ? (
+                {loadingSavedAddressRate ? (
+                  <p className={css.shippingRateLoading} role="status">
+                    <IconSpinner className={css.shippingRateSpinner} />
+                    <FormattedMessage id="CheckoutPage.loadingShippingRate" />
+                  </p>
+                ) : (
                   <ShippingAddressForm
                     formId="CheckoutPageShipToAddressForm"
-                    initialValues={shipToAddress}
+                    initialValues={shipToAddressFormInitialValues}
+                    saveAddressLabel={intl.formatMessage({
+                      id: 'CheckoutPage.saveShipToAddressForLater',
+                    })}
                     onSubmit={handleSaveShipToAddress}
                     inProgress={saveShipToAddressInProgress}
-                    saveAddressError={saveShipToAddressError}
+                    saveAddressError={saveShipToAddressError || invalidShipToAddressError}
                     submitButtonText={intl.formatMessage({
                       id: 'CheckoutPage.saveShippingAddress',
                     })}
                   />
-                ) : (
-                  <ShippingMethodForm
-                    shipment={shipment}
-                    fetchShippingRatesInProgress={fetchShippingRatesInProgress}
-                    fetchShippingRatesError={fetchShippingRatesError}
-                    selectedShippingRate={selectedShippingRate}
-                    pendingShippingRateId={pendingShippingRateId}
-                    onSelectShippingRate={handleSelectShippingRate}
-                  />
                 )}
+
+                {shippingRateErrorMessageId ? (
+                  <p className={css.shippingRateError} role="alert">
+                    <FormattedMessage id={shippingRateErrorMessageId} />
+                  </p>
+                ) : null}
               </div>
             ) : null}
 
@@ -1061,13 +1088,6 @@ export const CheckoutPageWithPayment = props => {
                           .join(' · ')}
                       </p>
                     </div>
-                    <InlineTextButton
-                      type="button"
-                      className={css.shippingStepChange}
-                      onClick={() => setCheckoutStep(STEP_SHIPPING_METHOD)}
-                    >
-                      <FormattedMessage id="CheckoutPage.changeShippingMethod" />
-                    </InlineTextButton>
                   </div>
                 ) : null}
               </div>

@@ -8,36 +8,39 @@ const rate = (token, amount, currency = 'USD') => ({
   currency,
 });
 
+const picked = (rates, currency = 'USD') => pickCheckoutRates(rates, currency).map(r => r.objectId);
+
 describe('pickCheckoutRates', () => {
-  it('shows only the checkout services, cheapest first', () => {
+  it('uses USPS Ground Advantage, even if another service is cheaper', () => {
     const rates = [
       rate('usps_priority', '12.40'),
-      rate('usps_priority_express', '45.10'),
-      rate('ups_ground', '10.05'),
-      rate('ups_next_day_air', '80.00'),
+      rate('ups_ground', '7.05'),
       rate('usps_ground_advantage', '7.90'),
     ];
-    expect(pickCheckoutRates(rates, 'USD').map(r => r.objectId)).toEqual([
-      'rate-usps_ground_advantage',
-      'rate-ups_ground',
-      'rate-usps_priority',
-    ]);
+    expect(picked(rates)).toEqual(['rate-usps_ground_advantage']);
   });
 
-  it('shows every rate if none of the checkout services is available', () => {
-    const rates = [rate('fedex_ground', '11.00'), rate('fedex_2_day', '25.00')];
-    expect(pickCheckoutRates(rates, 'USD').map(r => r.objectId)).toEqual([
-      'rate-fedex_ground',
-      'rate-fedex_2_day',
-    ]);
+  it('uses the cheapest USPS service if Ground Advantage is not available', () => {
+    const rates = [
+      rate('usps_priority_express', '45.10'),
+      rate('ups_ground', '9.00'),
+      rate('usps_priority', '12.40'),
+    ];
+    expect(picked(rates)).toEqual(['rate-usps_priority']);
+  });
+
+  it('uses the cheapest service of any carrier if USPS is not available', () => {
+    const rates = [rate('fedex_2_day', '25.00'), rate('fedex_ground', '11.00')];
+    expect(picked(rates)).toEqual(['rate-fedex_ground']);
   });
 
   it('leaves out rates in other currencies', () => {
     const rates = [rate('usps_ground_advantage', '7.90', 'CAD'), rate('ups_ground', '10.05')];
-    expect(pickCheckoutRates(rates, 'USD').map(r => r.objectId)).toEqual(['rate-ups_ground']);
+    expect(picked(rates)).toEqual(['rate-ups_ground']);
   });
 
   it('handles a shipment without rates', () => {
     expect(pickCheckoutRates(undefined, 'USD')).toEqual([]);
+    expect(pickCheckoutRates([], 'USD')).toEqual([]);
   });
 });

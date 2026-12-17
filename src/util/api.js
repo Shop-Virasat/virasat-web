@@ -161,8 +161,9 @@ export const saveShippingAddress = body => {
   return post('/api/address/save', body);
 };
 
-// Fetch Shippo shipping rates for the listing. The ship-to address is read from current user's
-// privateData (shipToAddress) and the ship-from address from provider's privateData.
+// Fetch Shippo shipping rates for the listing. The ship-from address is read from provider's
+// privateData. The ship-to address is current user's saved one (privateData.shipToAddress), unless
+// shipToAddress is given in the body: then it's validated with Shippo and used for this order only.
 //
 // See `server/api/address/shipping-rates.js` to see what data should be sent in the body.
 export const getShippingRates = body => {

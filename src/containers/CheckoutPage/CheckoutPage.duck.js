@@ -460,12 +460,14 @@ export const stripeCustomer = () => dispatch => {
 //////////////////////////
 // Fetch Shipping Rates //
 //////////////////////////
-const fetchShippingRatesPayloadCreator = ({ listingId }, { rejectWithValue }) => {
-  return getShippingRates({ listingId })
+const fetchShippingRatesPayloadCreator = ({ listingId, shipToAddress }, { rejectWithValue }) => {
+  const shipToAddressMaybe = shipToAddress ? { shipToAddress } : {};
+  return getShippingRates({ listingId, ...shipToAddressMaybe })
     .then(response => response.data)
     .catch(e => {
       log.error(e, 'fetch-shipping-rates-failed', { listingId: listingId?.uuid });
-      return rejectWithValue(storableError(e));
+      // Keep the error code and validation messages from the server (e.g. 'invalid-address')
+      return rejectWithValue({ ...storableError(e), code: e.code, messages: e.messages });
     });
 };
 
@@ -475,13 +477,15 @@ export const fetchShippingRatesThunk = createAsyncThunk(
 );
 /**
  * Fetch Shippo shipping rates for the listing.
- * Rates are based on listing's ship-from address and current user's ship-to address.
+ * Rates are based on listing's ship-from address and current user's saved ship-to address, or
+ * the given ship-to address that is used for this order only (it's not saved).
  *
  * @param {UUID} listingId
+ * @param {Object} [shipToAddress] ship-to address for this order only
  */
-export const fetchShippingRates = listingId => dispatch => {
+export const fetchShippingRates = (listingId, shipToAddress) => dispatch => {
   // Errors are stored in Redux via rejectWithValue.
-  return dispatch(fetchShippingRatesThunk({ listingId }));
+  return dispatch(fetchShippingRatesThunk({ listingId, shipToAddress }));
 };
 
 // ================ Slice ================ //
