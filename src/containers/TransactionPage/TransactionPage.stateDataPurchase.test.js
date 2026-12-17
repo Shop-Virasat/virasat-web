@@ -5,14 +5,25 @@ import { getStateData } from './TransactionPage.stateData';
 const process = getProcess('default-purchase');
 const { transitions } = process;
 
-const stateDataFor = ({ lastTransition, processVersion, transactionRole = 'customer' }) => {
+const stateDataFor = ({
+  lastTransition,
+  processVersion,
+  transactionRole = 'customer',
+  deliveryMethod,
+}) => {
   const onTransition = jest.fn(() => Promise.resolve());
-  const transaction = createTransaction({
+  const baseTransaction = createTransaction({
     id: 'tx-1',
     lastTransition,
     processVersion,
     transitions: [],
   });
+  const transaction = deliveryMethod
+    ? {
+        ...baseTransaction,
+        attributes: { ...baseTransaction.attributes, protectedData: { deliveryMethod } },
+      }
+    : baseTransaction;
   const stateData = getStateData(
     { transaction, transactionRole, intl: fakeIntl, onTransition },
     process
@@ -33,9 +44,39 @@ describe('TransactionPage state data for default-purchase', () => {
   });
 
   it('starts the inspection period when the customer receives an order not marked shipped', () => {
-    const result = stateDataFor({ lastTransition: transitions.CONFIRM_PAYMENT, processVersion: 2 });
+    const result = stateDataFor({
+      lastTransition: transitions.CONFIRM_PAYMENT,
+      processVersion: 2,
+      deliveryMethod: 'pickup',
+    });
     expect(result.stateData.processState).toBe('purchased');
     expect(transitionOfPrimaryButton(result)).toBe(transitions.CONFIRM_RECEIVED_FROM_PURCHASED);
+  });
+
+  it('hides the received button until a shipped order has been shipped', () => {
+    const purchased = stateDataFor({
+      lastTransition: transitions.CONFIRM_PAYMENT,
+      processVersion: 2,
+      deliveryMethod: 'shipping',
+    });
+    expect(purchased.stateData.processState).toBe('purchased');
+    expect(purchased.stateData.showActionButtons).toBeFalsy();
+    expect(purchased.stateData.primaryButtonProps).toBeUndefined();
+    expect(purchased.stateData.showExtraInfo).toBe(true);
+
+    const shipped = stateDataFor({
+      lastTransition: transitions.MARK_DELIVERED,
+      processVersion: 2,
+      deliveryMethod: 'shipping',
+    });
+    expect(transitionOfPrimaryButton(shipped)).toBe(transitions.CONFIRM_RECEIVED);
+
+    const shippedByShippo = stateDataFor({
+      lastTransition: transitions.OPERATOR_MARK_DELIVERED,
+      processVersion: 2,
+      deliveryMethod: 'shipping',
+    });
+    expect(transitionOfPrimaryButton(shippedByShippo)).toBe(transitions.CONFIRM_RECEIVED);
   });
 
   it('keeps the old buttons for orders made with process version 1', () => {

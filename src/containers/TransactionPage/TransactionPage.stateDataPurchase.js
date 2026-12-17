@@ -55,6 +55,12 @@ export const getStateDataForPurchaseProcess = (txInfo, processInfo) => {
       return { processName, processState, showDetailCardHeadings: true };
     })
     .cond([states.PURCHASED, CUSTOMER], () => {
+      // A shipped order can't have arrived before it's shipped: the customer gets the
+      // "I've received my order" button once the provider or Shippo tracking marks it shipped.
+      // (Shippo can still mark it delivered straight from here.)
+      if (isShippable) {
+        return { processName, processState, showDetailCardHeadings: true, showExtraInfo: true };
+      }
       return {
         processName,
         processState,
