@@ -1046,6 +1046,9 @@ export const TransactionPageComponent = props => {
         {
           customerName: customer?.attributes.profile.displayName,
           providerName: provider?.attributes.profile.displayName,
+          // Same values as the panel heading (PanelHeading), e.g. for "You shipped this order"
+          deliveryMethod: transaction?.attributes?.protectedData?.deliveryMethod || 'none',
+          marketplaceName: config.marketplaceName,
         }
       )
     : null;
